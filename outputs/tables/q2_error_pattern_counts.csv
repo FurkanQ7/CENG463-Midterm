@@ -1,0 +1,5 @@
+Pattern,Count
+FN: other,72
+FP: other,49
+FN: new customer (tenure <= 12) churned,42
+FP: new fiber month-to-month customer,41

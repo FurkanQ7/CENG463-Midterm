@@ -1,0 +1,9 @@
+Feature,OLS_Coef,Ridge_Coef,Lasso_Coef
+MedInc,0.7728,0.7715,0.7097
+HouseAge,0.1125,0.1281,0.1228
+AveRooms,-0.192,-0.1721,-0.0
+AveBedrms,0.2155,0.1862,0.0102
+Population,0.0026,0.0083,0.0
+AveOccup,-0.1014,-0.1021,-0.0885
+Latitude,-0.9299,-0.7772,-0.6971
+Longitude,-0.8846,-0.7313,-0.6434

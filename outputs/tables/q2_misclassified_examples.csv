@@ -1,0 +1,13 @@
+Original_Index,gender,SeniorCitizen,Partner,Dependents,tenure,PhoneService,MultipleLines,InternetService,OnlineSecurity,OnlineBackup,DeviceProtection,TechSupport,StreamingTV,StreamingMovies,Contract,PaperlessBilling,PaymentMethod,MonthlyCharges,TotalCharges,True_Churn,Pred_Churn,Pred_Prob_Yes,Error_Type,Near_Threshold,Pattern
+110,Male,0,Yes,No,55,Yes,Yes,'Fiber optic',Yes,Yes,No,No,Yes,No,Month-to-month,Yes,'Electronic check',96.75,5238.9,1,0,0.297,False_Negative,False,FN: other
+554,Male,0,No,No,32,Yes,Yes,'Fiber optic',No,Yes,No,No,No,No,Month-to-month,Yes,'Bank transfer (automatic)',80.35,2596.15,1,0,0.403,False_Negative,True,FN: other
+922,Male,0,Yes,No,16,Yes,Yes,'Fiber optic',No,No,No,No,No,No,Month-to-month,Yes,'Electronic check',75.4,1189.4,0,1,0.655,False_Positive,False,FP: other
+1627,Male,0,No,No,11,Yes,No,'Fiber optic',No,Yes,No,No,No,No,Month-to-month,Yes,'Mailed check',75.9,866.4,0,1,0.509,False_Positive,True,FP: new fiber month-to-month customer
+1823,Male,0,No,No,19,Yes,No,'Fiber optic',No,Yes,No,No,No,No,Month-to-month,Yes,'Credit card (automatic)',73.85,1424.5,1,0,0.437,False_Negative,True,FN: other
+1829,Male,0,No,No,8,Yes,Yes,'Fiber optic',No,No,No,No,No,No,Month-to-month,Yes,'Electronic check',74.85,572.45,0,1,0.718,False_Positive,False,FP: new fiber month-to-month customer
+2052,Female,0,No,No,48,Yes,Yes,'Fiber optic',No,No,Yes,Yes,Yes,Yes,Month-to-month,Yes,'Electronic check',103.85,4946.05,0,1,0.502,False_Positive,True,FP: other
+3586,Male,0,No,No,5,No,'No phone service',DSL,Yes,No,Yes,Yes,No,No,Month-to-month,No,'Mailed check',40.0,223.45,1,0,0.255,False_Negative,False,FN: new customer (tenure <= 12) churned
+4079,Female,0,Yes,No,10,Yes,Yes,'Fiber optic',Yes,No,No,No,No,No,Month-to-month,Yes,'Credit card (automatic)',78.15,765.15,0,1,0.523,False_Positive,True,FP: new fiber month-to-month customer
+4165,Male,0,No,No,6,Yes,Yes,'Fiber optic',No,No,No,Yes,No,Yes,Month-to-month,Yes,'Bank transfer (automatic)',87.95,522.35,0,1,0.651,False_Positive,False,FP: new fiber month-to-month customer
+5615,Male,0,No,No,1,Yes,No,No,'No internet service','No internet service','No internet service','No internet service','No internet service','No internet service',Month-to-month,Yes,'Bank transfer (automatic)',20.2,20.2,1,0,0.245,False_Negative,False,FN: new customer (tenure <= 12) churned
+6574,Female,1,No,No,9,Yes,Yes,'Fiber optic',No,No,Yes,No,Yes,No,Month-to-month,Yes,'Electronic check',90.1,816.8,0,1,0.757,False_Positive,False,FP: new fiber month-to-month customer

@@ -1,0 +1,5 @@
+Procedure,CV_Macro_F1_Mean,CV_Macro_F1_Std,Delta_vs_Valid
+A. Valid (leakage-safe pipeline inside CV),0.7231552214982815,0.009535264067003103,0.0
+B. Invalid: global preprocessing + label-based feature selection before CV,0.7231552214982815,0.009535264067003103,0.0
+C. Invalid: target-derived proxy feature (pipeline otherwise valid),0.7435395395036716,0.01036313028853604,0.02038431800539009
+D. Invalid: B and C combined,0.7437397976107267,0.010241170586487224,0.02058457611244524

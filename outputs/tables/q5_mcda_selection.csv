@@ -1,0 +1,5 @@
+Model,Val_Macro_F1,Mean_Noisy_Macro_F1,Total_Time_sec,Predictive_Perf,Robustness,Speed_Efficiency,Interpretability,Low_Complexity,Score_Default,Score_PerfHeavy,Score_Equal,Score_RobustnessHeavy,Score_InterpretableCheap
+LogisticRegression,0.745,0.688,0.0707,10.0,1.0,9.71,9.0,9.5,7.506,8.496,7.842,5.321,8.653
+kNN,0.7299,0.7264,0.0646,3.27,10.0,10.0,6.0,8.5,6.894,5.487,7.554,8.104,7.229
+RandomForest,0.7249,0.7042,0.5345,1.0,4.81,3.3,5.5,6.0,3.472,2.502,4.122,4.085,4.056
+GradientBoosting,0.728,0.6948,1.1063,2.42,2.6,1.0,5.0,5.5,2.947,2.717,3.304,2.934,3.319

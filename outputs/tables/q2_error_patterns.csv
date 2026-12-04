@@ -1,0 +1,13 @@
+Group,Level,N,Actual_Churn_Rate,FP,FN,Error_Rate,FP_Rate_among_NoChurn,FN_Rate_among_Churn
+Tenure_Bucket,0-12,327,0.4771,51,42,0.2844,0.2982,0.2692
+Tenure_Bucket,13-24,160,0.2938,23,14,0.2313,0.2035,0.2979
+Tenure_Bucket,25-48,246,0.1992,15,32,0.1911,0.0761,0.6531
+Tenure_Bucket,49-72,323,0.0867,1,26,0.0836,0.0034,0.9286
+Contract,'One year',210,0.0952,0,20,0.0952,0.0,1.0
+Contract,'Two year',247,0.0283,0,7,0.0283,0.0,1.0
+Contract,Month-to-month,599,0.4224,90,87,0.2955,0.2601,0.3439
+InternetService,'Fiber optic',478,0.4247,78,58,0.2845,0.2836,0.2857
+InternetService,DSL,359,0.1727,12,41,0.1476,0.0404,0.6613
+InternetService,No,219,0.0685,0,15,0.0685,0.0,1.0
+Fiber_MtM_Tenure<=12,no,913,0.1972,49,108,0.172,0.0668,0.6
+Fiber_MtM_Tenure<=12,yes,143,0.6993,41,6,0.3287,0.9535,0.06

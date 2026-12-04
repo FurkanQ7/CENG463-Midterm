@@ -1,0 +1,3 @@
+Variant,Accuracy,Macro_F1,Churn_Precision,Churn_Recall,Churn_F1
+LR (Unweighted),0.8059,0.744,0.6459,0.5929,0.6182
+LR (Balanced),0.7396,0.7123,0.5055,0.8143,0.6238

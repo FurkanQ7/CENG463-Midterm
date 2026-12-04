@@ -1,0 +1,6 @@
+Model,Val_MAE,Val_RMSE,Val_R2
+Dummy_Mean,0.9287,1.1811,-0.0009
+OLS_Linear,0.5159,0.7005,0.6479
+Ridge,0.5169,0.7049,0.6435
+Lasso,0.527,0.718,0.6301
+RandomForestReg,0.3757,0.5485,0.7842

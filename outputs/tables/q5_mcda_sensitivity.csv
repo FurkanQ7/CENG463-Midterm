@@ -1,0 +1,6 @@
+Scenario,Winner,Weights
+Default,LogisticRegression,"{'Predictive_Perf': 0.35, 'Robustness': 0.25, 'Interpretability': 0.15, 'Speed_Efficiency': 0.15, 'Low_Complexity': 0.1}"
+PerfHeavy,LogisticRegression,"{'Predictive_Perf': 0.6, 'Robustness': 0.15, 'Interpretability': 0.1, 'Speed_Efficiency': 0.1, 'Low_Complexity': 0.05}"
+Equal,LogisticRegression,"{'Predictive_Perf': 0.2, 'Robustness': 0.2, 'Interpretability': 0.2, 'Speed_Efficiency': 0.2, 'Low_Complexity': 0.2}"
+RobustnessHeavy,kNN,"{'Predictive_Perf': 0.2, 'Robustness': 0.5, 'Interpretability': 0.1, 'Speed_Efficiency': 0.1, 'Low_Complexity': 0.1}"
+InterpretableCheap,LogisticRegression,"{'Predictive_Perf': 0.2, 'Robustness': 0.1, 'Interpretability': 0.3, 'Speed_Efficiency': 0.25, 'Low_Complexity': 0.15}"

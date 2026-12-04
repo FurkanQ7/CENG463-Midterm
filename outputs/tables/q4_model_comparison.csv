@@ -1,0 +1,6 @@
+Model,Val_Accuracy,Val_Macro_F1,Train_Time_sec,Infer_Time_ms
+Ref_LogisticRegression,0.8068,0.745,0.0589,8.322
+DecisionTree,0.7812,0.7157,0.0509,8.445
+RandomForest,0.7973,0.7249,0.48,61.651
+AdaBoost,0.7917,0.7179,0.6624,29.11
+GradientBoosting,0.8021,0.728,1.0244,11.472

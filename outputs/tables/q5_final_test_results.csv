@@ -1,0 +1,5 @@
+Model,Test_Accuracy,Test_Macro_F1,Test_ROC_AUC,Test_PR_AUC
+LogisticRegression,0.8108,0.7366,0.8447,0.6566
+kNN,0.7881,0.7234,0.8288,0.6113
+RandomForest,0.8013,0.7178,0.8356,0.6676
+GradientBoosting,0.79,0.7034,0.8342,0.6603
