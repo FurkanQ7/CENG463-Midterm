@@ -23,42 +23,39 @@
 \maketitle
 
 \begin{abstract}
-This report presents a reproducible empirical investigation of end-to-end supervised machine learning workflows across binary classification and continuous numerical regression. Using the Telco Customer Churn dataset ($N = 7,043$) for Questions 1, 2, 4, and 5, and a deterministic subsample of the California Housing dataset ($N = 6,000$) for Question 3, we enforce strict leakage-free preprocessing pipelines, compare linear, probabilistic, instance-based, and tree-ensemble estimators, evaluate corruption robustness and paired bootstrap uncertainty, and validate finalized candidates on a single-use held-out test partition.
+This study addresses five machine learning modeling, evaluation, and selection questions across two tabular benchmarks: binary customer churn classification (Telco Customer Churn) and continuous housing price regression (California Housing). Using leakage-free preprocessing pipelines, models were tuned and compared strictly on validation splits and cross-validation, while locked held-out test sets were evaluated only once at the end. Logistic Regression emerged as the strongest classifier with a validation Macro-F1 of $0.7450$ and consistent test performance ($0.7366$ Macro-F1, $0.8447$ ROC-AUC), whereas Random Forest led regression with a validation RMSE of $0.5485$ and a test RMSE of $0.5640$ ($R^2 = 0.7553$). Ultimately, final model selection was governed not by a single headline accuracy metric, but by a multi-criteria trade-off balancing predictive power, noise robustness, inference latency, and interpretability.
 \end{abstract}
 
 % =========================================================================
 \section{Introduction, Research Questions, and Datasets}
 % =========================================================================
-Reliable predictive modeling depends as much on experimental discipline and leakage prevention as on algorithm choice. Across five integrated tasks, this study investigates:
-\begin{enumerate}
-    \item \textbf{Leakage \& Sampling Integrity (Q1):} How do stratified partitioning and strict training-only fitting protect evaluation validity compared to unstratified splits and global preprocessing leakage?
-    \item \textbf{Linear vs.\ Non-Linear Classification \& Imbalance (Q2):} How do decision boundaries, class weighting, and feature representations affect minority-class churn detection?
-    \item \textbf{Complexity \& Regularization in Regression (Q3):} How do polynomial/tree complexity and $L_1$/$L_2$ penalties govern bias-variance trade-offs and multicollinearity?
-    \item \textbf{Single Trees vs.\ Bagging and Boosting (Q4):} How do variance reduction (Random Forest) and sequential residual correction (AdaBoost, Gradient Boosting) compare against linear baselines in accuracy, runtime, and feature attribution?
-    \item \textbf{Robustness \& Multi-Criteria Model Selection (Q5):} Which classifier remains most defensible when combining cross-validation stability, feature-noise robustness, paired bootstrap confidence intervals, and multi-criteria utility prior to final test evaluation?
-\end{enumerate}
+To systematically examine how data characteristics, model families, and evaluation protocols interact in supervised learning, this study investigates both a binary classification task and a continuous regression task across two distinct tabular domains. Specifically, the analysis is structured around five core questions: (Q1) preventing data leakage through disciplined train-validation-test splitting and pipeline encapsulation; (Q2) evaluating linear, probabilistic, and instance-based classifiers under class imbalance; (Q3) diagnosing non-linearity, collinearity, and regularization trade-offs in continuous regression; (Q4) comparing single decision trees against bagging and boosting ensembles alongside feature importance diagnostics; and (Q5) assessing cross-fold stability, noise robustness, and multi-criteria model selection.
+
+Empirically, the classification experiments use the Telco Customer Churn dataset ($7{,}043$ customers, $19$ predictive features, and a $26.54\%$ positive churn rate), while the regression experiments use a $6{,}000$-row sample of the California Housing dataset, whose median house value target exhibits right-skewness and an artificial upper ceiling at $\$500{,}000$. The details of both datasets are given below.
 
 \textbf{Datasets.}
 \begin{itemize}
-    \item \textbf{Classification Dataset (Q1, Q2, Q4, Q5):} \textit{Telco Customer Churn} (OpenML v1), containing $7,043$ customer records, $19$ predictors ($4$ numeric: \texttt{SeniorCitizen}, \texttt{tenure}, \texttt{MonthlyCharges}, \texttt{TotalCharges}; $15$ categorical service/contract attributes), and binary target \texttt{Churn} ($73.46\%$ \texttt{No} vs.\ $26.54\%$ \texttt{Yes}, an imbalance ratio of $1:2.77$).
-    \item \textbf{Regression Dataset (Q3):} \textit{California Housing} (\texttt{scikit-learn}), sampled deterministically with \texttt{random\_state=42} to $N = 6,000$ block groups for computational tractability while preserving distribution properties. The continuous target \texttt{MedHouseVal} (in $\$100,000$ units) has mean $2.0675$, std $1.1463$, median $1.8080$, and right-censored ceiling at $5.00001$.
+    \item Telco: $7{,}043$ records across $19$ predictors ($4$ numeric: \texttt{SeniorCitizen}, \texttt{tenure}, \texttt{MonthlyCharges}, \texttt{TotalCharges}; $15$ categorical) with an imbalanced binary \texttt{Churn} target ($73.46\%$ No, $26.54\%$ Yes; $1:2.77$ ratio).
+    \item California Housing: $N=6{,}000$ instances sampled from \texttt{scikit-learn} (\texttt{random\_state=42}) predicting \texttt{MedHouseVal} in $\$100\text{k}$ units ($\text{mean} = 2.0675$, $\text{SD} = 1.1463$, $\text{median} = 1.8080$, right-censored at $5.00001$).
 \end{itemize}
 
 % =========================================================================
 \section{Data Audit, Preprocessing, and Leakage Controls}
 % =========================================================================
 \subsection{Dataset Audit and Anomaly Findings (Q1-a, Q1-e)}
-Inspection of the raw Telco Churn table revealed three critical data-quality findings summarized in Table~\ref{tab:audit}:
+Inspection of the raw Telco Churn table revealed four data-quality findings summarized in Table~\ref{tab:audit}:
 \begin{enumerate}
-    \item \textbf{Hidden Missingness:} \texttt{TotalCharges} was stored as string text containing blank spaces (\texttt{" "}) for $11$ newly onboarded customers (\texttt{tenure = 0}); coercing to numeric exposed $11$ \texttt{NaN} values ($0.16\%$).
-    \item \textbf{Feature-Space Duplicates:} Because the OpenML version omits \texttt{customerID}, $22$ rows share identical feature vectors across all $19$ attributes. These represent distinct subscribers on identical plans rather than corrupted records and were retained to preserve natural population frequencies.
-    \item \textbf{String Formatting Artifacts:} Several categorical levels contain embedded single quotes (e.g., \texttt{'Fiber optic'}), handled cleanly by one-hot encoding without loss of cardinality.
+    \item \textbf{Hidden Missing Values (\texttt{TotalCharges}):} During data inspection, \texttt{TotalCharges} was found to be stored as a string column containing blank whitespace entries for $11$ newly onboarded customers with $\texttt{tenure} = 0$, which became $11$ missing values ($0.16\%$) upon numeric coercion. Properly identifying and coercing these strings is essential to prevent silent type errors and to avoid dropping valid new-subscriber rows; we preserved all records and imputed these missing entries strictly inside the training-fitted preprocessing pipeline (using the training median).
+    \item \textbf{Feature-Identical Duplicate Rows:} The OpenML version of the dataset contains no \texttt{customerID} column, and $22$ rows share identical feature vectors across all $19$ attributes. We intentionally retained rather than deduplicated these rows because they represent distinct real-world subscribers who happen to share common demographic and service profiles (such as month-to-month contracts without add-ons), and removing them would distort the true empirical class prior and feature distribution.
+    \item \textbf{Quoted Categorical String Values:} Several categorical levels contain literal single-quote characters in their raw string representations (for example, \texttt{'Fiber optic'}). Because one-hot encoding treats each distinct string token as an exact category label without evaluating string delimiters, these quotes cause no parsing or alignment issues and were left untouched within the categorical encoder.
+    \item \textbf{Potentially Problematic Predictors (\texttt{TotalCharges} \& \texttt{SeniorCitizen}):} \texttt{TotalCharges} contains partial missing entries and exhibits strong collinearity with \texttt{tenure} ($r = 0.826$) and \texttt{MonthlyCharges} ($r = 0.651$), while \texttt{SeniorCitizen} is stored as a pre-encoded binary integer ($0/1$) rather than a categorical string, requiring explicit routing into the numerical pipeline without redundant one-hot encoding.
 \end{enumerate}
 
 \begin{table}[H]
 \centering
 \caption{Summary Data Audit of the Telco Customer Churn Dataset ($N = 7,043$).}
 \label{tab:audit}
+\resizebox{\textwidth}{!}{%
 \begin{tabular}{llrrl}
 \toprule
 \textbf{Feature Group / Column} & \textbf{Type} & \textbf{Missing} & \textbf{Unique} & \textbf{Notes / Range} \\
@@ -71,16 +68,20 @@ Inspection of the raw Telco Churn table revealed three critical data-quality fin
 Remaining 13 Service/Demo Cols & Categorical & 0 (0.00\%) & 2--4 & Imputed via mode + OHE \\
 \texttt{Churn} (Target) & Binary & 0 (0.00\%) & 2 & \texttt{No}: 5,174 (73.46\%), \texttt{Yes}: 1,869 (26.54\%) \\
 \bottomrule
-\end{tabular}
+\end{tabular}%
+}
 \end{table}
 
 \subsection{Stratified vs.\ Random Partitioning (Q1-b)}
-We partitioned the dataset into $70\%$ Train ($4,930$), $15\%$ Validation ($1,056$), and $15\%$ Test ($1,057$) using \texttt{RANDOM\_SEED = 42}. As shown in Table~\ref{tab:split}, stratified sampling restricts positive-class deviation to $\le 0.048\%$, whereas unstratified random sampling causes a $1.467\%$ shift in the test set ($28.00\%$ vs.\ $26.54\%$). Stratified sampling can still fail when rare classes have fewer instances than cross-validation folds or when temporal/group dependencies exist, whereas ordinary random sampling fails under severe class imbalance or small sample sizes.
+The dataset was split $70/15/15$ into Train ($4{,}930$), Validation ($1{,}056$), and Test ($1{,}057$) sets (\texttt{RANDOM\_SEED = 42}). As shown in Table~\ref{tab:split}, stratified splitting preserves the overall churn rate ($26.54\%$) across every partition within at most $0.048$ percentage points, whereas unstratified random splitting introduces a $1.467$ percentage-point drift in the test partition ($28.00\%$ vs.\ $26.54\%$). Maintaining identical class priors across splits is critical because threshold-sensitive metrics such as precision, Macro-F1, and the precision--recall baseline shift directly with positive-class prevalence; without stratification, differences between validation and test scores could reflect sampling drift rather than genuine generalization behavior.
+
+However, both standard random and target-stratified splitting become insufficient when observations are not independent and identically distributed, specifically in longitudinal or time-ordered data (where random mixing leaks future patterns into training) or grouped data with repeated subjects (where records sharing a customer or household ID must be partitioned via group-aware splits to prevent cross-split leakage).
 
 \begin{table}[H]
 \centering
 \caption{Stratified vs.\ Ordinary Random Partitioning Class-Proportion Deviations.}
 \label{tab:split}
+\resizebox{\textwidth}{!}{%
 \begin{tabular}{lrrr}
 \toprule
 \textbf{Partition} & \textbf{Sample Size} & \textbf{Positive Class (\%)} & \textbf{Abs.\ Deviation (\%)} \\
@@ -89,7 +90,8 @@ Original Dataset & 7,043 & 26.5370 & 0.0000 \\
 Stratified Train / Val / Test & 4,930 / 1,056 / 1,057 & 26.5314 / 26.5152 / 26.5847 & 0.0055 / 0.0218 / 0.0477 \\
 Random Train / Val / Test & 4,930 / 1,056 / 1,057 & 26.2677 / 26.3258 / 28.0038 & 0.2692 / 0.2112 / \textbf{1.4668} \\
 \bottomrule
-\end{tabular}
+\end{tabular}%
+}
 \end{table}
 
 \subsection{Leakage-Safe Pipeline and Controlled Leakage Demonstration (Q1-c, Q1-d, Q1-e)}
@@ -106,7 +108,7 @@ Figure~\ref{fig:protocol} summarizes the experimental protocol used throughout Q
 \node[data] (raw) at (0,0) {\textbf{Raw data}\\ $N=7{,}043$};
 \node[part, fill=green!10] (train) at (8.2,3.0) {\textbf{Train} (70\%, $n=4{,}930$)\\ 5-fold stratified CV; imputer, scaler, one-hot encoder, and feature selection are fitted \emph{inside} each fold; hyperparameter tuning (grid search, Macro-F1)};
 \node[part, fill=orange!12] (val) at (8.2,0) {\textbf{Validation} (15\%, $n=1{,}056$)\\ model comparison, error analysis, robustness study, paired bootstrap, multi-criteria model selection};
-\node[part, fill=red!6, draw=red!70!black, dashed, very thick] (test) at (8.2,-3.0) {\textbf{Test} (15\%, $n=1{,}057$) --- locked\\ untouched until the end: one final evaluation of the frozen candidates (Q5-e)};
+\node[part, fill=red!6, draw=red!70!black, dashed, very thick] (test) at (8.2,-3.0) {\textbf{Test} (15\%, $n=1{,}057$): locked\\ untouched until the end: one final evaluation of the frozen candidates (Q5-e)};
 
 \draw[->, thick] (raw.east) -- node[above, font=\scriptsize, align=center, yshift=1pt] {stratified\\split,\\seed $42$} ++(1.9,0) coordinate (j);
 \draw[->, thick] (j) |- (train.west);
@@ -121,12 +123,18 @@ Figure~\ref{fig:protocol} summarizes the experimental protocol used throughout Q
 \caption{Experimental protocol (Q1-e): stratified train/validation/test partitioning, leakage-safe fitting inside cross-validation folds, and a single final evaluation on the locked test partition.}
 \label{fig:protocol}
 \end{figure}
-Numeric variables use median imputation and \texttt{StandardScaler} (essential for distance-based k-NN and regularized Logistic Regression, though invariant for tree splits). Categorical variables use mode imputation and \texttt{OneHotEncoder(handle\_unknown="ignore")}. In our controlled leakage experiment (Q1-d), four procedures are evaluated on the \emph{same} training pool with the \emph{same} 5-fold CV, so that each invalid variant contains exactly one error (Table~\ref{tab:leak}). (B) Fitting imputation, scaling, one-hot encoding, and ANOVA \texttt{SelectKBest} on the whole training pool \emph{before} cross-validation reproduced the valid score exactly ($\Delta = 0.0000$). With $n = 4{,}930$ and only $19$ raw predictors, the label-based selection most plausibly picks the same $15$ columns in every fold and the global statistics differ negligibly from fold-wise statistics, so this leak is real but harmless here; it would not be with $p \gg n$, small samples, or aggressive selection. (C) Adding a noisy target-derived proxy feature ($0.6\,y + \mathcal{N}(0,1)$) to an otherwise valid pipeline raised CV Macro-F1 from $0.7232 \pm 0.0095$ to $0.7435 \pm 0.0104$ ($+0.0204$), and combining both errors (D) gave $0.7437$ ($+0.0206$). Practically the entire apparent gain therefore comes from the proxy. This improvement is untrustworthy because the proxy encodes the label, which is unknown when a new customer must be scored; the estimate then measures leakage rather than generalization, and the clean $0.7232$ is the defensible figure.
+To prevent data leakage, all feature transformations are fitted strictly on training folds inside a unified \texttt{ColumnTransformer} pipeline. Numeric features undergo median imputation and \texttt{StandardScaler} normalization, a step critical for distance-based k-NN (preventing high-magnitude billing features from dominating Euclidean distances) and $L_2$-regularized Logistic Regression (ensuring uniform penalty scaling across coefficients), whereas tree-based models (Decision Trees, Random Forest, Gradient Boosting, and AdaBoost) remain invariant to monotonic feature scaling. For categorical features, missing entries are imputed with the training mode and encoded via \texttt{OneHotEncoder(handle\_unknown="ignore")}, which maps any unseen validation or test categories to all-zero indicator vectors without raising runtime errors. In our controlled leakage experiment (Q1-d), four procedures are evaluated on the \emph{same} training pool with the \emph{same} 5-fold CV, so that each invalid variant contains exactly one error (Table~\ref{tab:leak}).
+
+\begin{itemize}
+    \item \textbf{Global Preprocessing and Feature Selection Before CV (Setup B, $\Delta = 0.0000$):} Fitting imputers, scalers, encoders, and \texttt{SelectKBest(k=15)} across the full training split prior to cross-validation yields the same CV Macro-F1 as the leakage-free pipeline. A plausible explanation is that the $15$ selected columns (chosen among the one-hot expanded feature matrix) carry strong, stable univariate signal that is picked in every fold, while the scaling statistics differ negligibly at $4{,}930$ rows. However, this zero-difference outcome is an artifact of sample size and signal strength rather than methodological safety: in smaller datasets, higher-dimensional spaces ($p \gg n$), or with unstable feature selectors, pre-CV selection leaks validation target information and artificially inflates CV estimates.
+    \item \textbf{Target-Derived Proxy Feature (Setup C, $+0.0204$ Macro-F1):} Injecting a noisy proxy feature derived from the target ($0.6\,y + \mathcal{N}(0,1)$) inflates CV Macro-F1 from $0.7232 \pm 0.0095$ to $0.7435 \pm 0.0104$, which is an illusory gain rather than genuine predictive power. Because the proxy encodes ground-truth outcome information that is unavailable at real-world inference time, the model learns a shortcut that cannot be used when a new customer must be scored. Combining both errors (Setup D) gives $0.7437$ ($+0.0206$), so practically the entire apparent gain comes from the proxy, and the clean $0.7232$ is the defensible figure.
+\end{itemize}
 
 \begin{table}[H]
 \centering
 \caption{Controlled Leakage Demonstration (5-fold CV Macro-F1 on the training pool, $n = 4{,}930$; one error per invalid variant).}
 \label{tab:leak}
+\resizebox{\textwidth}{!}{%
 \begin{tabular}{lrr}
 \toprule
 \textbf{Procedure} & \textbf{CV Macro-F1 (mean $\pm$ std)} & \textbf{$\Delta$ vs.\ valid} \\
@@ -136,25 +144,21 @@ B. Global preprocessing + label-based selection before CV & $0.7232 \pm 0.0095$ 
 C. Target-derived proxy feature (pipeline otherwise valid) & $0.7435 \pm 0.0104$ & $+0.0204$ \\
 D. B and C combined & $0.7437 \pm 0.0102$ & $+0.0206$ \\
 \bottomrule
-\end{tabular}
+\end{tabular}%
+}
 \end{table}
 
-\textbf{Three Silent Failure Modes:} (1) Fitting scalers or target encoders prior to cross-validation splits; (2) Performing feature selection using full-dataset labels before splitting; (3) Retaining post-outcome operational attributes (e.g., cancellation fee timestamps) that act as target proxies.
+\textbf{Three Silent Failure Modes:} Data leakage frequently compromises evaluation without raising software errors, through three subtle mechanisms: (i) global preprocessing leakage, where imputers, scalers, or encoders compute summary statistics over validation folds before splitting, subtly aligning feature distributions; (ii) pre-split feature selection or dimensionality reduction, where filters or supervised projections observe validation labels to rank predictors before model evaluation; and (iii) target-proxy or post-outcome feature inclusion, where variables recorded after or derived from the target event (such as cancellation fees or retention call outcomes) enter the feature matrix and produce optimistic offline metrics that fail in live deployment.
 
 % =========================================================================
 \section{Methods and Experimental Design (Questions 1--5)}
 % =========================================================================
-\begin{itemize}
-    \item \textbf{Q2 Classifiers:} Majority-class \texttt{DummyClassifier}, \texttt{LogisticRegression} ($L_2$ penalty), \texttt{GaussianNB} (chosen for continuous + binary indicator inputs), and \texttt{KNeighborsClassifier} (Euclidean distance on standardized features).
-    \item \textbf{Q3 Regressors:} Mean \texttt{DummyRegressor}, Ordinary Least Squares (\texttt{LinearRegression}), \texttt{Ridge} ($L_2$), \texttt{Lasso} ($L_1$), and \texttt{RandomForestRegressor} (capturing non-linear spatial interactions across \texttt{Latitude} and \texttt{Longitude}).
-    \item \textbf{Q4 Tree \& Ensemble Models:} \texttt{DecisionTreeClassifier}, \texttt{RandomForestClassifier} (bagging + random feature subspaces), \texttt{AdaBoostClassifier} (adaptive sample reweighting), and \texttt{GradientBoostingClassifier} (gradient-based sequential residual fitting), benchmarked against Q2's best non-tree model (\texttt{LogisticRegression}).
-    \item \textbf{Q5 Selection Protocol:} 5-fold CV stability, numeric Gaussian feature corruption ($\sigma \in \{0.25, 0.50, 1.00\} \times \text{std}$), $B=1,000$ paired bootstrap resampling on validation predictions, and sensitivity-checked multi-criteria decision analysis (MCDA).
-\end{itemize}
+The experimental evaluation spans four modeling tracks: Q2 benchmarks four classifiers (Dummy, Logistic Regression, Gaussian Naive Bayes, and $k$-NN); Q3 compares five regressors (Dummy, OLS, Ridge, Lasso, and Random Forest); Q4 evaluates tree and ensemble architectures (Decision Tree, Random Forest, AdaBoost, and Gradient Boosting) against the best Q2 baseline (Logistic Regression); and Q5 executes a multi-stage selection protocol combining $5$-fold CV, Gaussian feature-noise injection ($\sigma \in \{0.25, 0.50, 1.00\}\times\text{SD}$), $B=1{,}000$ paired bootstrap resamples, and Multi-Criteria Decision Analysis (MCDA).
 
 % =========================================================================
 \section{Validation Scheme, Tuning Grids, Random Seeds, and Computing Environment}
 % =========================================================================
-All stochastic operations use \texttt{RANDOM\_SEED = 42}. Hyperparameters were tuned exclusively on the training partition via 5-fold \texttt{StratifiedKFold} (classification, optimizing \texttt{f1\_macro}) or 5-fold \texttt{KFold} (regression, optimizing negative RMSE):
+All stochastic operations fix \texttt{RANDOM\_SEED = 42}, with hyperparameters tuned strictly on the training split via $5$-fold \texttt{StratifiedKFold} (\texttt{f1\_macro}) for classification and $5$-fold \texttt{KFold} (negative RMSE) for regression. The search spaces and the selected values are listed below:
 \begin{itemize}
     \item \textbf{Logistic Regression:} $C \in \{0.01, 0.1, 1.0, 10.0\}$, \texttt{class\_weight} $\in \{\text{None}, \text{balanced}\}$ $\rightarrow$ Best: $C=10.0$, \texttt{None}.
     \item \textbf{GaussianNB:} \texttt{var\_smoothing} $\in \{10^{-9}, 10^{-7}, 10^{-5}, 10^{-3}, 10^{-1}\}$, numeric scaler $\in \{\text{StandardScaler}, \text{passthrough}\}$ $\rightarrow$ Best: $10^{-5}$, \texttt{passthrough}.
@@ -170,7 +174,11 @@ All stochastic operations use \texttt{RANDOM\_SEED = 42}. Hyperparameters were t
 \section{Results and Interpretation}
 % =========================================================================
 \subsection{Classification Results and Class Imbalance Analysis (Q2)}
-Table~\ref{tab:q2} reports validation performance across Q2 baselines. Although \texttt{Dummy\_Majority} achieves $73.48\%$ accuracy, its minority-class recall is $0.0000$ (Macro-F1 $= 0.4236$), proving that aggregate accuracy conceals complete minority failure. Consequently, \textbf{Macro-F1} and \textbf{PR-AUC} are the most informative metrics here. \texttt{LogisticRegression} leads with Macro-F1 $= 0.7450$ and ROC-AUC $= 0.8453$. Applying \texttt{class\_weight="balanced"} to Logistic Regression increases minority \texttt{Churn} recall from $0.5929$ to $0.8143$ and raises \texttt{Churn} F1 from $0.6182$ to $0.6238$, but lowers overall accuracy from $0.8059$ to $0.7396$ due to higher false positives.
+\textbf{Why is accuracy misleading?} When classes are imbalanced, accuracy glosses over mistakes in the minority class. For example, if you build a model that always predicts the majority class (never spotting a single churner), you'll still see an accuracy of $0.7348$, which seems decent at first glance. But if you check the recall for churners, it's actually zero. Metrics like Macro-F1 (which treats both classes equally, giving the dummy model just $0.4236$) and PR-AUC (which zooms in on how well we find the rare churn cases) make it clear this model isn't really working.
+
+\textbf{So, which model came out on top?} Logistic Regression was the clear winner across all four main metrics (see Table~\ref{tab:q2}): it scored $0.8068$ for accuracy, $0.7450$ for Macro-F1, $0.8453$ for ROC-AUC, and $0.6278$ for PR-AUC. k-NN took second place in accuracy, Macro-F1, and ROC-AUC (with $0.7850$, $0.7299$, and $0.8288$), while Gaussian Naive Bayes landed at the bottom for those three ($0.7652$, $0.7040$, $0.7902$). That's probably thanks to its assumption that features are independent. But the story shifts with PR-AUC: Naive Bayes edged out k-NN, posting $0.6025$ versus $0.5942$.
+
+\textbf{What does \texttt{class\_weight="balanced"} actually do?} Well, in this side-by-side, both models use the same default $C$ value. When you switch on balancing, churn recall jumps from $0.5929$ to $0.8143$. Churn F1 also nudges up a bit, from $0.6182$ to $0.6238$. But here's the catch: you get a lot more false positives. Churn precision drops from $0.6459$ down to $0.5055$, and overall accuracy slides from $0.8059$ to $0.7396$. So, using balancing really only makes sense if losing a customer stings more than accidentally flagging one who stays.
 
 \begin{table}[H]
 \centering
@@ -190,7 +198,29 @@ kNN ($k=35$) & 0.7850 & 0.7299 & 0.8288 & 0.5942 & \textbf{0.6286} & 0.5886 & 0.
 }
 \end{table}
 
-Figure~\ref{fig:q2_cm} shows the confusion matrices behind Table~\ref{tab:q2}. The three learned classifiers recover $59$--$63\%$ of the $280$ churners ($166$, $164$, and $176$) at the price of $90$--$132$ false alarms among $776$ retained customers, whereas the majority baseline detects none. Figure~\ref{fig:q2_roc} shows that \texttt{LogisticRegression} has the highest ROC-AUC ($0.8453$ vs.\ $0.8288$ for kNN and $0.7902$ for Naive Bayes) and the highest PR-AUC ($0.6278$, about $2.4\times$ the $0.2652$ churn prevalence that the baseline attains). The precision--recall curves cross: Naive Bayes is more precise than Logistic Regression at very low recall (roughly below $0.3$) but degrades fastest, and Logistic Regression is best for recall above about $0.4$, the region that matters when a retention campaign must reach a sizeable share of churners. The kNN curves are step-shaped because $k=35$ yields few distinct scores.
+\begin{table}[H]
+\centering
+\caption{Question 2 Per-Class Metrics for the Retained Class (Class 0, $n=776$), derived from the validation confusion matrices in Table~\ref{tab:q2}. The corresponding churn-class (Class 1) metrics are given in Table~\ref{tab:q2}.}
+\label{tab:q2_class0}
+\begin{tabular}{lrrr}
+\toprule
+\textbf{Model} & \textbf{Cls0 Prec.} & \textbf{Cls0 Rec.} & \textbf{Cls0 F1} \\
+\midrule
+Dummy\_Majority & 0.7348 & 1.0000 & 0.8472 \\
+LogisticRegression & 0.8575 & 0.8840 & 0.8706 \\
+GaussianNB & 0.8474 & 0.8299 & 0.8385 \\
+kNN ($k=35$) & 0.8626 & 0.8415 & 0.8519 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Figure~\ref{fig:q2_cm} makes it clear: the dummy baseline misses all $280$ churners. The three actual models do much better, finding between $59\%$ and $63\%$ of the churners. In concrete numbers, k-NN catches the most, with $176$ true positives. Logistic Regression comes next with $166$, and Naive Bayes finds $164$. Along the way, they give $90$ to $132$ false alarms from the $776$ customers who stayed.
+
+LR strikes the best balance here. It flags way fewer false positives: $90$, compared to $123$ with k-NN and $132$ with Naive Bayes. Sure, it misses $10$ more churners than k-NN, but that's pretty close. Naive Bayes almost matches LR's recall ($164$ vs.\ $166$), but it triggers $42$ more false alarms.
+
+As can be seen from Figure~\ref{fig:q2_roc}, the ROC-AUC and PR-AUC values for LR are higher than other classifiers. The PR baseline is equal to the churn proportion ($0.2652$), thus the PR-AUC value of $0.6278$ for LR is roughly $2.4$ times more than the random baseline.
+
+PR curves intersect. Naive Bayes is better than logistic regression only in cases when the recall level is below approximately $0.30$, and the former falls significantly, while the latter stays at a fairly high level. This feature can be important for a retention campaign when there is a need to contact many risky clients without making many errors.
 
 \begin{figure}[H]
 \centering
@@ -207,7 +237,7 @@ Figure~\ref{fig:q2_cm} shows the confusion matrices behind Table~\ref{tab:q2}. T
 \end{figure}
 
 \subsection{Regression, Complexity Curves, and Regularization Paths (Q3)}
-Before modelling, we inspected the target distribution (Figure~\ref{fig:q3_target}). \texttt{MedHouseVal} is right-skewed (skewness $0.96$), and $4.55\%$ of the $6{,}000$ block groups sit exactly at the censoring ceiling of $5.0$ ($\$500{,}000$); a further $291$ observations fall outside the $1.5\times$IQR fences. We kept these rows, because they are genuine census records and removing them would bias the test distribution, but we expect large errors at the ceiling, as the error analysis below confirms.
+As shown in Figure~\ref{fig:q3_target}, the dependent variable, \texttt{MedHouseVal}, is highly skewed (skewness $= 0.96$), with $291$ outliers beyond the IQR fence and a cluster near the upper end: $4.55\%$ of block groups have an \texttt{MedHouseVal} of \$500,000 ($5.00001$). High skewness and censoring distort the squared error loss for expensive houses; furthermore, there will be no way to capture variance above this point. In addition, \texttt{AveRooms} and \texttt{AveBedrms} have high collinearity ($r = 0.8598$).
 
 \begin{figure}[H]
 \centering
@@ -216,7 +246,9 @@ Before modelling, we inspected the target distribution (Figure~\ref{fig:q3_targe
 \label{fig:q3_target}
 \end{figure}
 
-In the California Housing audit, \texttt{AveRooms} and \texttt{AveBedrms} exhibit strong multicollinearity ($r = 0.8598$). As shown in Table~\ref{tab:q3}, linear models plateau around $R^2 \approx 0.648$ ($\text{RMSE} \approx 0.7005$), whereas \texttt{RandomForestReg} captures non-linear geographic gradients and achieves $\text{RMSE} = 0.5485$ ($R^2 = 0.7842$). Figure~\ref{fig:q3_comp} illustrates the bias-variance trade-off: shallow trees underfit ($\text{RMSE} > 0.85$ at depth $1$--$2$), while depths beyond $7$ drive training RMSE toward $0.14$ as validation RMSE degrades above $0.78$ due to variance. Figure~\ref{fig:q3_reg} demonstrates $L_1$ vs.\ $L_2$ behavior on correlated features: OLS assigns opposing unstable weights to \texttt{AveRooms} ($-0.1920$) and \texttt{AveBedrms} ($+0.2155$), Ridge shrinks both proportionally ($-0.1721$ and $+0.1862$), and Lasso induces sparsity by zeroing \texttt{AveRooms} ($0.0000$) and \texttt{Population} ($0.0000$) while retaining \texttt{AveBedrms} ($0.0102$).
+As shown in Table~\ref{tab:q3}, the mean prediction dummy results in validation RMSE of $1.1811$ ($R^2=-0.0009$), while the three linear models all stabilize at $R^2 \approx 0.630$--$0.648$ (RMSE $0.7005$ for OLS, $0.7049$ for Ridge with $\alpha=56.23$, and $0.7180$ for Lasso with $\alpha=0.0196$), due to the fact that a linear combination is unable to capture any non-linear threshold or interaction effects. Ridge and Lasso are no better than OLS in this situation because they trade off a little bit of bias for stability and sparsity.
+
+The improvement for the validation RMSE of Random Forest compared to OLS is above $21\%$ ($0.5485$ against $0.7005$). Moreover, it increases the $R^2$ value to $0.7842$ and reduces the MAE from $0.5159$ to $0.3757$. An explanation of this is that the position (latitude and longitude) influences through regional micro-markets in the form of different areas like coast and inland.
 
 \begin{table}[H]
 \centering
@@ -235,12 +267,20 @@ RandomForestReg & \textbf{0.3757} & \textbf{0.5485} & \textbf{0.7842} \\
 \end{tabular}
 \end{table}
 
+The bias-variance tradeoff is illustrated in Figure~\ref{fig:q3_comp}. The first point worth noting from the decision tree graph is that for extremely small values of \texttt{max\_depth}, i.e., $1$--$2$, the algorithm suffers from underfitting since the RMSE of the training set and validation sets both lie above $0.85$. The minimum value for validation RMSE is achieved at depths of $6$--$7$, which is around $0.695$.
+
+The polynomial curve displays the same trend. For degree $1$, the RMSE for training and validation is around $0.713$ and $0.700$, respectively (high bias). For degree $2$, the RMSE of both goes down to around $0.625$ and $0.619$. For degree $3$, the RMSE for training goes down to $0.562$ and that for validation marginally goes down to $0.603$.
+
 \begin{figure}[H]
 \centering
 \includegraphics[width=0.92\textwidth]{q3_complexity_curves.png}
 \caption{Polynomial degree and decision-tree depth complexity curves showing bias-variance trade-offs.}
 \label{fig:q3_comp}
 \end{figure}
+
+Since \texttt{AveRooms} and \texttt{AveBedrms} have a very high correlation value ($r = 0.8598$), the OLS method assigns them opposite signs and values (\texttt{AveRooms} = $-0.1920$ and \texttt{AveBedrms} = $+0.2155$).
+
+From Figure~\ref{fig:q3_reg}, it is clear that Ridge regression reduces the values of coefficients towards zero without dropping any feature (\texttt{AveRooms} to $-0.1721$, \texttt{AveBedrms} to $+0.1862$, \texttt{Latitude} from $-0.9299$ to $-0.7772$, and \texttt{MedInc} from $0.7728$ to $0.7715$). In contrast, Lasso assigns a value of zero to \texttt{AveRooms} and \texttt{Population}, while retaining a small value for \texttt{AveBedrms} ($0.0102$). Here, \texttt{MedInc} equals $0.7097$ and \texttt{Latitude} is $-0.6971$.
 
 \begin{figure}[H]
 \centering
@@ -250,16 +290,21 @@ RandomForestReg & \textbf{0.3757} & \textbf{0.5485} & \textbf{0.7842} \\
 \end{figure}
 
 \subsection{Trees, Bagging, Boosting, and Feature Importance (Q4)}
-Table~\ref{tab:q4} contrasts single trees and ensembles against our linear reference. Bagging with random feature subsets (\texttt{RandomForest}, Macro-F1 $= 0.7249$) and sequential gradient boosting (\texttt{GradientBoosting}, Macro-F1 $= 0.7280$) both outperform the single \texttt{DecisionTree} ($0.7157$) by reducing variance, though \texttt{LogisticRegression} ($0.7450$) remains competitive at roughly $17\times$ faster training time ($0.0589$\,s vs.\ $1.0244$\,s).
+As Table~\ref{tab:q4} clearly illustrates, all three ensemble classifiers outperform the stand-alone Decision Tree classifier (Macro-F1 $0.7157$); Gradient Boosting outperforms others ($0.7280$), followed by Random Forest ($0.7249$) and AdaBoost ($0.7179$). However, none of them is able to outperform the Logistic Regression benchmark model ($0.7450$), implying that the churn is mostly additive.
 
-From the interpretable tree (\texttt{max\_depth=3}, Figure~\ref{fig:q4_tree}), three key decision paths emerge:
+Accuracy, speed of execution, and clarity are competing criteria for these models. The single decision tree is quick ($0.0509$\,s training, $8.445$\,ms prediction) and clear, but the ensemble of $100$ to $200$ trees becomes more complex than the human-understandable rule and requires more computation: Random Forest model trains in $0.4800$\,s and predicts in $61.651$\,ms, AdaBoost in $0.6624$\,s and $29.110$\,ms, Gradient Boosting in $1.0244$\,s and $11.472$\,ms. Logistic regression is the most accurate model, trains about $17\times$ faster than the Gradient Boosting ($0.0589$\,s), has the shortest inference time ($8.322$\,ms).
+
+The tree that is easily understandable (\texttt{max\_depth=3}, see Figure~\ref{fig:q4_tree}) contains three decision rules:
 \begin{enumerate}
-    \item \textbf{Long-term / Annual Contract Low Risk:} \texttt{Contract\_Month-to-month <= 0.5} and \texttt{MonthlyCharges <= 93.68} $\rightarrow$ \texttt{No Churn} ($93.3\%$ purity).
-    \item \textbf{Month-to-Month Non-Fiber Retention:} \texttt{Contract\_Month-to-month > 0.5}, \texttt{InternetService\_Fiber optic <= 0.5}, and \texttt{tenure > 3.5} $\rightarrow$ \texttt{No Churn} ($80.1\%$ purity).
-    \item \textbf{Early-Tenure Fiber Optic High Churn:} \texttt{Contract\_Month-to-month > 0.5}, \texttt{InternetService\_Fiber optic > 0.5}, and \texttt{tenure <= 14.5} $\rightarrow$ \texttt{Churn = Yes} ($819/1,494$ positive).
+    \sloppy
+    \item The annual contract and \texttt{MonthlyCharges} $\leq 93.68$ results in \texttt{No Churn} ($93.3\%$ purity).
+    \item Month-to-month contract with no fiber optic and \texttt{tenure} $> 3.5$ results in \texttt{No Churn} ($80.1\%$ purity).
+    \item Month-to-month contract with fiber optic and \texttt{tenure} $\leq 14.5$ results in \texttt{Churn = Yes} ($819/1{,}494$ positive).
 \end{enumerate}
 
-\textbf{Gini vs.\ entropy (Q4-b).} Table~\ref{tab:q4_gini} compares the two impurity criteria at five depth limits (\texttt{min\_samples\_leaf}$=5$; 5-fold CV on the training set, validation shown for reference). The criterion barely matters: CV Macro-F1 differs by at most $0.0076$ (depth 7: $0.7109$ vs.\ $0.7185$), less than one fold standard deviation, and at depths 3 and 5 the training and validation scores are identical, so the two criteria most likely choose the same splits. Depth matters far more: shallow trees underfit (depth 3, training $0.6786$), CV peaks at depths 5--7 (best: entropy, depth 7, $0.7185 \pm 0.0094$, consistent with the tuned tree), and unlimited depth overfits (training $0.8592$ vs.\ validation $0.6623$ for Gini).
+\textbf{Gini vs.\ Entropy (Q4-b).} Table~\ref{tab:q4_gini} demonstrates very little practical difference in the CV Macro-F1: Entropy reaches its maximum value at \texttt{max\_depth=7} ($0.7185$) while Gini attains its maximum values at \texttt{max\_depth=5} and \texttt{max\_depth=7} ($0.7109$), difference being around $0.008$.
+
+Depth influences the Bias-Variance Tradeoff. At Depth $3$, the tree underfits (Training $0.6786$, Validation $0.6839$). The best generalizing depths are between $5$ and $7$ (Validation $0.7360$ for depth $5$). Without any limit on depth, the tree overfits (Training Macro F1 of $0.8592$ using Gini; Training Macro F1 of $0.8584$ using Entropy).
 
 \begin{table}[H]
 \centering
@@ -281,7 +326,9 @@ None & $0.6845 \pm 0.0088$ & 0.8592 & 0.6623 & $0.6836 \pm 0.0055$ & 0.8584 & 0.
 \end{tabular}
 \end{table}
 
-\textbf{Random Forest (Q4-c).} Figure~\ref{fig:q4_rf} varies one hyperparameter at a time around the tuned forest ($200$ trees, depth $10$, $\sqrt{\cdot}$ features; the encoded design matrix has $45$ columns, so $\sqrt{\cdot}$ means $6$). \emph{Number of trees:} validation Macro-F1 rises from $0.7042$ (10 trees) to $0.7274$ (50 trees) and then fluctuates between $0.7181$ and $0.7274$ up to $400$ trees, while training F1 stays near $0.84$--$0.85$. Averaging more trees reduces variance but cannot remove bias, and it does not overfit; the differences beyond $50$ trees ($\le 0.009$) are within validation sampling noise. \emph{Depth:} depth $2$ underfits (validation $0.5468$); validation is flat for depths $6$--$10$ ($0.7239$--$0.7249$) and then degrades ($0.7098$ at depth $14$, $0.6923$ unlimited) while training reaches $0.9974$, i.e.\ single trees memorize the training set. The mean pairwise correlation of tree outputs on validation data falls from $0.7452$ (depth 6) to $0.5173$ (depth 10) and $0.3568$ (unlimited): shallow trees are highly correlated because they share the same few dominant splits, while deep trees fit idiosyncratic noise, so their errors are less correlated and bagging averages part of them away. \emph{\texttt{max\_features}:} moving from $6$ features to all $45$ (pure bagging) raises training F1 from $0.8503$ to $0.9066$ but lowers validation F1 from $0.7249$ to $0.7159$, so less feature randomization means more overfitting. However, the mean tree correlation stays in a narrow band ($0.4846$--$0.5254$) and does \emph{not} increase with \texttt{max\_features} as the textbook decorrelation argument predicts; at depth $10$ the dominant features probably enter most trees under any setting, and with a single seed and one validation set we treat this effect as small.
+\textbf{Random Forest (Q4-c).} Figure~\ref{fig:q4_rf} illustrates that variance of the single tree can be minimized by using bagging and random feature subsampling (\texttt{max\_features="sqrt"}). Adding more trees to the ensemble does not cause overfitting because the validation score (Macro-F1) increases from $0.7042$ for $10$ trees to $0.7274$ for $50$ trees and does not vary much, staying within $0.7181$--$0.7274$ range, whereas training score (Macro-F1) remains constant between $0.84$--$0.85$.
+
+Depth and \texttt{max\_features} control variance and correlation of the trees. The underfit shallow trees (\texttt{max\_depth=2}) have low accuracy ($0.5468$), depths of $6$--$10$ yield best results ($0.7239$--$0.7249$), and unlimited depth overfits the noise ($0.9974$ training vs.\ $0.6923$ validation), despite being less correlated between the trees (mean pair-wise correlation is $0.7452$ at depth $6$ vs.\ $0.3568$ for unpruned trees). Trees with smaller feature subsets (\texttt{sqrt}: $0.7249$; $0.2$: $0.7233$) create diversified split points, while large subsets ($0.5$: $0.7170$; $1.0$: $0.7159$) can use training data more precisely (training Macro-F1 from $0.8503$ to $0.9066$), and therefore generalize slightly less well. However, the correlation does not increase with larger subsets ($0.5173$ for \texttt{sqrt} vs.\ $0.4846$ for $1.0$).
 
 \begin{figure}[H]
 \centering
@@ -290,7 +337,9 @@ None & $0.6845 \pm 0.0088$ & 0.8592 & 0.6623 & $0.6836 \pm 0.0055$ & 0.8584 & 0.
 \label{fig:q4_rf}
 \end{figure}
 
-\textbf{Boosting (Q4-d).} Figure~\ref{fig:q4_gb} varies the number of estimators and the learning rate. For AdaBoost (decision stumps), $\text{lr}=0.1$ learns slowly (validation $0.4236$, the majority-class value, up to $25$ stumps; $0.7069$ at $300$ and still rising), $\text{lr}=0.5$ plateaus near $0.72$ from about $100$ stumps (best $0.7201$ at $150$), and $\text{lr}=1.0$ already reaches $0.7344$ at $25$ stumps and then stays between $0.7252$ and $0.7349$. Its train--validation gap stays at most about $0.02$ because stumps have low capacity. For Gradient Boosting (depth-3 trees), a smaller learning rate needs more trees and peaks later: validation peaks at $0.7314$ ($\text{lr}=0.05$, $100$ trees), $0.7342$ ($0.1$, $150$ trees), and $0.7266$ ($0.3$, $25$ trees). Beyond the peak, validation declines while training keeps rising (lr $0.1$, $300$ trees: train $0.8152$, validation $0.7123$; lr $0.3$, $300$ trees: $0.9074$ vs.\ $0.7056$). Sequential residual fitting keeps reducing bias on the training data and eventually fits noise, whereas bagged forests plateau without overfitting as trees are added. Learning rate and number of estimators therefore act jointly as shrinkage, and validation-based early stopping is the appropriate control. The tuned configuration ($\text{lr}=0.1$, $100$ trees, validation $0.7280$) lies slightly before this peak; a $0.006$ gap is small relative to validation sampling noise.
+\textbf{Boosting (Q4-d).} Figure~\ref{fig:q4_gb} indicates that there is a trade-off between learning rate and number of estimators, whereby low learning rates require more iterations, whereas high rates perform well initially and then overfit. For AdaBoost, $\text{lr}=0.1$ results in collapsing to majority class prediction between $10$--$25$ estimators (Macro-F1 $0.4236$) and needs $300$ iterations to get $0.7069$, whereas $\text{lr}=0.5$ and $1.0$ converge fast within the range $0.71$--$0.735$. For Gradient Boosting, $\text{lr}=0.05$ performs slowly ($0.6594$ at $25$ trees), converges to $0.730$--$0.731$ at $100$--$200$ trees, $\text{lr}=0.1$ converges at $150$ trees ($0.7342$) and reduces to $0.7123$ at $300$, whereas $\text{lr}=0.3$ converges at $25$ trees ($0.7266$) and memorizes noise by $300$ ($0.9074$ train/$0.7056$ validation).
+
+This is because of the distinction between bagging and boosting. Random Forest takes an average of decorrelated trees in parallel; hence, an increase in the number of trees will reduce the variance. Boosting fits the trees based on the errors from the previous tree.
 
 \begin{figure}[H]
 \centering
@@ -299,7 +348,11 @@ None & $0.6845 \pm 0.0088$ & 0.8592 & 0.6623 & $0.6836 \pm 0.0055$ & 0.8584 & 0.
 \label{fig:q4_gb}
 \end{figure}
 
-\textbf{Built-in vs.\ permutation importance (Q4-e).} Table~\ref{tab:q4_imp} and Figure~\ref{fig:q4_imp} compare the built-in (impurity) importance of the tuned Gradient Boosting model, summed over one-hot columns back to the $19$ raw features, with permutation importance on the validation set ($10$ repeats, Macro-F1 drop). The rankings agree broadly (Spearman $\rho = 0.858$) and both identify \texttt{tenure} and \texttt{Contract} as the dominant predictors. They disagree mainly for continuous charges: \texttt{MonthlyCharges} and \texttt{TotalCharges} rank 3rd and 4th by built-in importance ($0.0866$, $0.0865$) but 7th and 9th by permutation importance ($0.0101$ and $0.0054 \pm 0.0066$, the latter indistinguishable from zero). Likewise, \texttt{StreamingMovies} and \texttt{gender} receive small positive built-in importance but non-positive permutation importance. These are two situations in which importance is misleading: (i) impurity importance rewards features with many candidate split points, since splits on them reduce training impurity even when they do not generalize; (ii) with collinear features (\texttt{TotalCharges} is approximately \texttt{tenure} $\times$ \texttt{MonthlyCharges}), permuting one feature leaves much of its information in the others, so its permutation drop is underestimated, and impurity credit is divided arbitrarily among them. With $1{,}056$ validation rows, permutation differences below about $0.01$ are not resolvable.
+\textbf{In-built vs.\ permutation importance (Q4-e).} We calculated impurity and permutation importance of the Gradient Boosting model tuned with cross-validation on the validation data ($N=1{,}056$; Table~\ref{tab:q4_imp}, Figure~\ref{fig:q4_imp}). The impurity importance is the sum of training reductions in split criterion (one-hot encoding collapsed to $19$ raw features); the permutation importance is the mean ($\pm$ standard deviation) reduction in validation Macro-F1 from $10$ random shuffles.
+
+Both techniques consider \texttt{tenure} and \texttt{Contract} to be the most important features (Spearman $\rho=0.858$; \texttt{tenure}: second in impurity, first in permutation at $0.0940\pm0.0136$; \texttt{Contract}: first and second at $0.0873\pm0.0161$). They differ with regards to billing attributes: \texttt{MonthlyCharges} ($0.0866$, third in impurity) and \texttt{TotalCharges} ($0.0865$, fourth in impurity) become seventh ($0.0101\pm0.0090$) and ninth ($0.0054\pm0.0066$) in permutation importance. \texttt{StreamingMovies} ($0.0051$) and \texttt{gender} ($0.0037$) have positive impurity values and negative permutation values ($-0.0003$, $-0.0010$).
+
+Importance can be deceptive in two ways. One, there are many split points for continuous variables that will decrease the purity during training on the noise, like \texttt{MonthlyCharges} and \texttt{TotalCharges}. Two, due to collinearity (\texttt{TotalCharges} $\approx$ \texttt{tenure} $\times$ \texttt{MonthlyCharges}), impurity splits credit equally between the correlated variables, while permutation allows the unpermuted companion to cover up and understate the decrease for the permuted variable. Lastly, the difference is smaller than $0.01$, which is just sampling noise on $1{,}056$ samples: the \texttt{TotalCharges} decrease ($0.0054\pm0.0066$) is not different from zero.
 
 \begin{table}[H]
 \centering
@@ -336,6 +389,7 @@ gender & 0.0037 & 15 & $-0.0010 \pm 0.0015$ & 19 \\
 \centering
 \caption{Question 4 Validation Performance, Training Time, and Inference Latency.}
 \label{tab:q4}
+\resizebox{\textwidth}{!}{%
 \begin{tabular}{lrrrr}
 \toprule
 \textbf{Model} & \textbf{Val Accuracy} & \textbf{Val Macro-F1} & \textbf{Train Time (s)} & \textbf{Infer Time (ms)} \\
@@ -346,7 +400,8 @@ RandomForest (200 trees, d=10) & 0.7973 & 0.7249 & 0.4800 & 61.651 \\
 AdaBoost (100 estimators) & 0.7917 & 0.7179 & 0.6624 & 29.110 \\
 GradientBoosting (100 trees, d=3) & 0.8021 & 0.7280 & 1.0244 & 11.472 \\
 \bottomrule
-\end{tabular}
+\end{tabular}%
+}
 \end{table}
 
 \begin{figure}[H]
@@ -360,7 +415,7 @@ GradientBoosting (100 trees, d=3) & 0.8021 & 0.7280 & 1.0244 & 11.472 \\
 \section{Error Analysis, Robustness, Uncertainty, and Limitations}
 % =========================================================================
 \subsection{Classification \& Regression Error Analysis (Q2-e, Q3-e)}
-\textbf{Classification (Q2-e).} We analyze the errors of \texttt{LogisticRegression} on the validation set ($204$ errors: $90$ false positives, $114$ false negatives) in two ways: aggregate error rates over all validation customers (Table~\ref{tab:q2_patterns}), and a close reading of $12$ errors drawn at random from the error pool with seed $42$ (Table~\ref{tab:q2_errors}), so that the examples are not hand-picked. No test labels are used.
+\textbf{Classification (Q2-e).} There were $204$ mistakes made by the model on the validation data: $90$ false positives (existing clients incorrectly classified as churn) and $114$ false negatives (churners incorrectly identified as staying customers). These mistakes were investigated in two ways: by looking at the errors made per client segment (contract and internet service types), and by analyzing $12$ clients selected randomly (Tables~\ref{tab:q2_patterns},~\ref{tab:q2_errors}).
 
 \begin{table}[H]
 \centering
@@ -416,15 +471,22 @@ Fiber, month-to-month, tenure $\le 12$ & yes & 143 & 0.699 & 41 & 6 & 0.329 & 0.
 \end{tabular}
 \end{table}
 
-\emph{Pattern 1: false alarms concentrate in one segment.} All $90$ false positives are month-to-month customers, and $41$ of them ($46\%$) fall into the segment ``fiber optic, month-to-month, tenure $\le 12$ months'' ($n=143$). In that segment the true churn rate is $69.9\%$, so flagging almost everyone ($95.4\%$ of the retained customers there; only $6$ of about $100$ churners are missed) is statistically reasonable: the $41$ errors are customers who look identical to the many churners. Seven of the $12$ sampled errors are false positives; all seven are fiber customers with month-to-month contracts, five with tenure $6$--$11$ months, and their predicted churn probabilities lie between $0.50$ and $0.76$.
+\emph{Pattern 1 (false alarms in one segment).} All $90$ false positives have month-to-month subscriptions. In the segment ``fiber internet + month-to-month + less than a year tenure'', $70\%$ of clients really leave, and the algorithm identifies $95\%$ of them as risky clients. $41$ false alarms from this segment are indistinguishable from churners since they remained.
 
-\emph{Pattern 2: missed churners hide in low-risk profiles.} Of the $114$ false negatives, $108$ fall outside the high-risk segment. The model never flags customers on one- or two-year contracts (all $27$ such churners are missed) nor customers without internet service ($15$ of $15$), and it misses $66\%$ of DSL churners. The miss rate among churners also rises with tenure ($27\%$, $30\%$, $65\%$, and $93\%$ for tenure groups $0$--$12$, $13$--$24$, $25$--$48$, and $49$--$72$ months). The five sampled false negatives illustrate this: two are new customers on cheap plans (tenure $1$ and $5$ months, \$20.20 and \$40.00 per month, $p\approx 0.25$), and three are fiber month-to-month customers with $p$ between $0.30$ and $0.44$, two of them close to the decision threshold ($0.403$ and $0.437$).
+\emph{Pattern 2 (customers who missed as churners seem low risk).} Out of the $114$ false negatives, $108$ lie in the low-risk range. The model does not predict churn for any customers who have contracts that span from $1$ to $2$ years and for those who do not use internet services. There are $27$ such churners who were missed by the model in their segment along with $15$ others.
 
-\emph{Pattern 3: many errors are borderline.} Five of the $12$ sampled errors have $p$ within $0.1$ of the $0.5$ threshold, so a modest threshold shift would flip them.
+\emph{Pattern 3 (threshold sensitivity cases).} Out of the twelve sample errors, in five cases, the predicted churn probability is between $0.40$ and $0.60$, which are near the $0.50$ threshold.
 
-\emph{Proposed improvements.} (i) Choose the decision threshold, or the class weights, according to the cost of a missed churner: balanced class weights raise churn recall from $0.593$ to $0.814$ (Section~5.1), which would recover many of the borderline false negatives at the cost of more false alarms. (ii) Add interaction features (e.g., tenure $\times$ contract, contract $\times$ internet service) or use a tree-based model, because the additive log-odds of Logistic Regression cannot isolate the conjunction ``new, fiber, month-to-month''; the Q4 ensembles, however, did not beat Logistic Regression on validation Macro-F1 ($0.7280$ vs.\ $0.7450$), so a gain is not guaranteed. (iii) Churners on long contracts or with long tenure look like loyal customers in these features; separating them probably requires information the dataset does not contain (e.g., support contacts or price changes), so part of this error is a limit of the data, not of the model.
+\emph{Improvement suggestions.}
+\begin{enumerate}
+    \item \textbf{Threshold based on cost or class weights.} Class weight ``balanced'' increases churn recall to $81\%$ but causes a larger number of false positives. This method should be used when losing a customer is more expensive than making an unnecessary offer.
+    \item \textbf{Interaction features.} Since ``new customer + fiber + monthly contract'' cannot be captured by a linear model, their use as feature may help; however, tree models in Question~4 did not outperform Logistic Regression, so the results may not improve.
+    \item \textbf{Additional information.} Sudden churners that have a long-term contract are similar to loyal customers in terms of features, so additional information such as complaints or high bills will be required to differentiate between them.
+\end{enumerate}
 
-In regression (Figure~\ref{fig:q3_res}), residual diagnostics and the top $5$ validation errors (indices \texttt{4975}, \texttt{3607}, \texttt{1253}, \texttt{1569}, \texttt{2666}) expose a structural artifact: the top three errors all have $\text{Actual\_Val} = 5.00001$ (residuals $+3.47$, $+2.86$, $+2.75$), confirming right-censoring at $\$500,000$ in the census data, while index \texttt{2666} ($\text{Actual} = 0.225$, $\text{Pred} = 2.466$) reflects an extreme low-income coastal outlier.
+\textbf{Regression error analysis (Q3-e).} \emph{Ceiling effect.} Of the five biggest errors made by the regression line (see Figure~\ref{fig:q3_res}), three of them have a true value equal to $5.00001$, which is the ceiling of the dataset (or \$500,000). For those houses, the prediction was between $1.5$ and $2.2$.
+
+\emph{Outlier.} This is yet another example of a major mistake in which the actual value is very small ($0.225$) whereas the predicted value is $2.466$.
 
 \begin{figure}[H]
 \centering
@@ -434,9 +496,15 @@ In regression (Figure~\ref{fig:q3_res}), residual diagnostics and the top $5$ va
 \end{figure}
 
 \subsection{Robustness and Paired Bootstrap Uncertainty (Q5-a, Q5-b, Q5-c)}
-Across 5-fold CV, \texttt{GradientBoosting} ($0.7353 \pm 0.0118$) and \texttt{LogisticRegression} ($0.7340 \pm 0.0145$) achieve the highest mean Macro-F1, while \texttt{kNN} shows the lowest fold variance ($0.7320 \pm 0.0069$). Under increasing numeric Gaussian noise ($\sigma \in \{0.25, 0.50, 1.00\}$, Figure~\ref{fig:q5_rob}), \texttt{kNN} ($0.7299 \rightarrow 0.7227$) and \texttt{RandomForest} ($0.7249 \rightarrow 0.7032$) degrade gracefully because neighborhood averaging and threshold splits absorb continuous perturbations, whereas \texttt{LogisticRegression} drops sharply to $0.6345$ at $\sigma=1.0$ due to unbounded linear multiplication of noisy standardized charges.
+\textbf{Cross-fold stability (Q5-a).} The four candidates are almost the same on the basis of $5$-fold CV: Gradient Boosting ($0.7353 \pm 0.0118$), Logistic Regression ($0.7340 \pm 0.0145$), k-NN ($0.7320 \pm 0.0069$), and Random Forest ($0.7314 \pm 0.0096$). The difference between the highest and lowest averages ($\approx 0.004$) is less than the cross-fold standard deviations ($0.007$--$0.015$). k-NN has the least variance ($\pm 0.0069$).
 
-A paired bootstrap ($B = 1,000$ resamples, sampling unit = validation customer) comparing \texttt{LogisticRegression} minus \texttt{GradientBoosting} yields a mean Macro-F1 difference of $+0.0177$ with a $95\%$ confidence interval of $[-0.0084, 0.0438]$. Because the interval includes zero, we cannot reject the null hypothesis of equal validation Macro-F1 at $\alpha = 0.05$, motivating multi-criteria selection.
+\textbf{Noise robustness (Q5-b, Figure~\ref{fig:q5_rob}).} The numeric validation features had Gaussian noise applied with $\sigma$ values of $\{0.25, 0.50, 1.00\}$ times the standard deviation of each feature in the training set, and the noise-added data fed into all of the models. Logistic Regression works best in clean data ($0.7450$), but degrades the worst at the various noise levels ($0.7316$, $0.6978$, and $0.6345$) for $0.1105$ decrease in performance, presumably due to the effect of noise on standardized charges.
+
+The k-NN classifier is the most resistant ($0.7299 \rightarrow 0.7387 \rightarrow 0.7177 \rightarrow 0.7227$, overall drop is $0.0072$), probably due to the property of averaging that eliminates zero-mean noise. The Random Forest classifier loses $0.0216$ ($0.7249 \rightarrow 0.7032$), while the Gradient Boosting classifier is losing $0.0424$ ($0.7280 \rightarrow 0.6857$). The Random Forest classifier outperforms Gradient Boosting at $\sigma \ge 0.50$, which is logical since bootstrapping smooths data more efficiently.
+
+\textbf{Paired bootstrap comparison (Q5-c).} The two classifiers with the best CV Macro-F1 were Gradient Boosting and Logistic Regression. The difference between these two classifiers was tested using a paired bootstrap analysis of the $N = 1{,}056$ customers in the validation set using $B=1{,}000$ resamples. The mean difference of $\text{LR} - \text{GB}$ was $0.0177$ with a $95\%$ confidence interval of $[-0.0084, +0.0438]$.
+
+As zero is part of the confidence interval, Logistic Regression cannot be said to outperform Gradient Boosting. But Logistic Regression does have a slight advantage when it comes to the point estimate. The confidence interval is consistent with randomness: it neither demonstrates that Logistic Regression is superior nor that it is equivalent. Furthermore, it only considers the randomness inherent in validating sets, not in training or tuning sets.
 
 \begin{figure}[H]
 \centering
@@ -448,7 +516,11 @@ A paired bootstrap ($B = 1,000$ resamples, sampling unit = validation customer) 
 % =========================================================================
 \section{Final Model-Selection Rationale and Test-Set Evaluation}
 % =========================================================================
-Table~\ref{tab:mcda} combines five criteria. Predictive performance, robustness, and speed are computed from measured quantities using only training and validation data: validation Macro-F1 ($0.7450$, $0.7299$, $0.7249$, $0.7280$ for LogisticRegression, kNN, RandomForest, GradientBoosting), mean Macro-F1 over the three noise severities ($0.6880$, $0.7264$, $0.7042$, $0.6948$), and the logarithm of total training plus inference time ($0.07$, $0.06$, $0.53$, $1.11$\,s, measured on the author's laptop and slightly run-dependent). Each is min--max scaled to $1$--$10$ across the four candidates. Interpretability and implementation simplicity cannot be measured; they are expert judgements on the same scale. The default weights ($0.35, 0.25, 0.15, 0.15, 0.10$) rank predictive power and robustness first, because they determine the quality of churn detection once deployed, then interpretability and speed, which matter for explaining and refreshing the model, and implementation simplicity last, since all four models come from a standard library. Because min--max scaling magnifies small gaps (validation Macro-F1 spans only $0.7249$--$0.7450$), the scores are not effect sizes; the bootstrap interval in Section~6.2 remains the evidence about performance differences.
+\textbf{Criteria utilized.} As an alternative to the overall accuracy metric, we performed a multi-criteria decision analysis (MCDA) with five criteria (see Table~\ref{tab:mcda}). Three of the criteria were quantifiable: prediction strength (validation Macro-F1), stability (Macro-F1 with noise), and speed (time to train and inference). Two criteria were evaluated subjectively: interpretability (the ability to explain decisions made by the model to business divisions) and simplicity (implementation and maintenance), based on the architecture of each model (e.g., logistic regression vs hundreds of trees).
+
+\textbf{Default weights.} Default weights are assigned in this order: $0.35$ (predictive power), $0.25$ (robustness), $0.15$ (interpretability), $0.15$ (speed), and $0.10$ (simplicity). Making correct and noise-resistant predictions is the primary objective of the model, therefore, it is given the weight of $60\%$. The rest is distributed between other factors, because of the requirement that decisions should be explainable.
+
+\textbf{Min--max scaling.} In order to aggregate criteria with varying scales (time, Macro-F1, $1$--$10$ rating), each criterion was scaled from minimum to maximum observed values. This means that the obtained scores reflect ranking rather than effect size. For instance, validation values for Macro-F1 belong to a very narrow interval ($0.7249$--$0.7450$). Consequently, the obtained gaps should not be perceived as substantial performance differences.
 
 \begin{table}[H]
 \centering
@@ -485,14 +557,21 @@ GradientBoosting & 2.947 & 2.717 & 3.304 & 2.934 & 3.319 & 0.0\% \\
 }
 \end{table}
 
-\texttt{LogisticRegression} ranks first under the default, performance-heavy, equal-weight, and interpretability/cost-heavy scenarios. The choice is not weight-independent: under the robustness-heavy scenario ($0.50$ on robustness), kNN wins ($8.104$ vs.\ $5.321$), because LogisticRegression degrades most under heavy noise (Macro-F1 $0.6345$ at $\sigma = 1.0$). Across $5{,}000$ random weight vectors, LogisticRegression wins $60.4\%$ of the time and kNN $39.6\%$, while RandomForest and GradientBoosting never win. The selection of LogisticRegression is therefore sensitive only to the trade-off between LogisticRegression and kNN, and it rests on the assumption that clean-data performance, interpretability, and speed matter more than resistance to severe feature noise.
+\textbf{Scenario Winner.} In Table~\ref{tab:mcda_sens}, Logistic Regression (LR) is winner in four out of five weight scenarios, which are default ($7.506$), performance-oriented ($8.496$), balanced weights ($7.842$), and interpretability/cost-oriented ($8.653$). In the robustness-oriented scenario, k-NN ($8.104$) outperforms LR ($5.321$).
 
-\textbf{Final Untouched Test Set Evaluation (Q5-e \& Q3):} After freezing all pipelines, the held-out classification test set ($N_{\text{test}} = 1,057$) was evaluated once (Table~\ref{tab:test}). \texttt{LogisticRegression} confirms its validation selection with the highest Test Macro-F1 ($0.7366$), Test Accuracy ($0.8108$), and Test ROC-AUC ($0.8447$). Similarly, on the held-out California Housing test set ($N_{\text{test}} = 900$), \texttt{RandomForestReg} achieves $\text{MAE} = 0.3838$, $\text{RMSE} = 0.5640$, and $R^2 = 0.7553$, closely matching validation generalization.
+\textbf{Sensitivity to weights.} When there are $5{,}000$ randomly generated weight vectors, LR takes the top position in $60.4\%$ of instances while k-NN is first in $39.6\%$, whereas neither Random Forest nor Gradient Boosting wins any instance ($0\%$) since their validation score is worse and more costly and complicated.
+
+\textbf{LR vs k-NN compromise.} LR is accurate in clean samples, fast and understandable, with coefficients. However, the Macro-F1 of LR drops to $0.6345$ for noise $\sigma = 1.0$. k-NN retains $0.7227$ in the same noise environment as it uses an average of neighbors. The choice between LR and k-NN depends on data quality.
+
+\textbf{Test set usage.} Crucially, the held-out test partitions were strictly isolated throughout all preprocessing, feature selection, and hyperparameter tuning stages, and were accessed only once for the final evaluation of the selected models (Table~\ref{tab:test}).
+
+\textbf{Consistency with validation.} \emph{Classification:} the selected Logistic Regression model yields test Macro-F1 of $0.7366$, accuracy of $0.8108$, and ROC-AUC of $0.8447$. The deviation between test Macro-F1 and validation Macro-F1 ($0.7450$) is merely $-0.0084$, indicating no signs of overfitting to validation. \emph{Regression:} the selected Random Forest Regressor yields test MAE of $0.3838$, RMSE of $0.5640$, and $R^2=0.7553$, comparable to its validation RMSE of $0.5485$.
 
 \begin{table}[H]
 \centering
 \caption{Final Single-Use Evaluation on the Held-Out Classification Test Set ($N_{\text{test}} = 1,057$).}
 \label{tab:test}
+\resizebox{\textwidth}{!}{%
 \begin{tabular}{lrrrr}
 \toprule
 \textbf{Frozen Candidate} & \textbf{Test Accuracy} & \textbf{Test Macro-F1} & \textbf{Test ROC-AUC} & \textbf{Test PR-AUC} \\
@@ -502,22 +581,50 @@ kNN ($k=35$) & 0.7881 & 0.7234 & 0.8288 & 0.6113 \\
 RandomForest & 0.8013 & 0.7178 & 0.8356 & \textbf{0.6676} \\
 GradientBoosting & 0.7900 & 0.7034 & 0.8342 & 0.6603 \\
 \bottomrule
-\end{tabular}
+\end{tabular}%
+}
 \end{table}
 
-\textbf{Study Limitations and Threats to Validity:} (1) Static snapshot data lacks temporal customer behavioral trajectories; (2) Feature-space duplicates ($22$ rows) in Telco Churn could introduce minor overlap across splits if representing repeat accounts; (3) Right-censoring at $\$500\text{k}$ in California Housing caps upper-tail regression accuracy.
+\textbf{What are the weaknesses and limitations of the study?}
+\begin{itemize}
+    \item \textbf{Static data structure (Telco).} Since the dataset consists of a single snapshot in time, it lacks temporal behavioral changes, such as month-over-month declines in usage or the history of calls to customer service.
+    \item \textbf{Duplicate rows in the feature space.} The dataset contains no customer identifier column, and there are $22$ rows with identical feature values; these records may lead to a slight overlap in profiles between different partitions (train/test sets).
+    \item \textbf{Hardware-dependent duration measurements and censored upper bound.} Training and prediction times are contingent upon the hardware load of the local machine used for testing. On the regression side, the fact that housing prices are capped at \$500,000 (\$500,001) limits prediction accuracy at the upper end of the range.
+\end{itemize}
 
 % =========================================================================
 \section{LLM Usage Disclosure}
-% =========================================================================
-In accordance with the examination academic integrity guidelines, a Large Language Model (Google Gemini) was utilized strictly as a programming and typesetting assistant. Specifically, LLM assistance was used for:
-\begin{itemize}
-    \item Structuring modular \texttt{scikit-learn} \texttt{Pipeline} and \texttt{ColumnTransformer} boilerplate code for leakage-safe preprocessing, grid search, and bootstrap resampling;
-    \item Resolving environment/kernel dependency issues (\texttt{ModuleNotFoundError}, notebook state persistence);
-    \item Formatting LaTeX tables and figure environments for the final report structure.
-\end{itemize}
-All datasets were downloaded and executed locally by the author on real data, all reported metrics and figures reflect genuine experimental outputs without fabrication, and all analytical interpretations were verified by the author.
+In accordance with the examination's academic integrity rules, two Large Language Models were used as assistants: \textbf{Google Gemini} and \textbf{Anthropic Claude}. No results were fabricated: all datasets were downloaded and processed locally by the author, and every reported metric, table, and figure comes from the executed notebooks. The author wrote the interpretation of the results; the assistance below is listed in full.
 
+\textbf{Google Gemini}
+\begin{itemize}
+    \item Explained and broke down the assignment description (prompts of the type ``summarize what each question requires'').
+    \item Gave ideas and suggestions for dataset selection.
+    \item Produced the initial draft of the notebook code (preprocessing pipelines, model training, and the experiments for Questions~1--5), which was later reviewed and revised with Claude.
+    \item Set up the initial structure of the LaTeX report (\texttt{main.tex}).
+\end{itemize}
+
+\textbf{Claude}
+\begin{itemize}
+    \item Reviewed and revised the Gemini-drafted notebook code, debugged errors (for example, a missing \texttt{clone} import), restructured the Question~3 notebook, and helped with the Python environment, \texttt{README.md}, and GitHub repository organization.
+    \item Inserted the author's text into \texttt{main.tex} and formatted tables, figures, and LaTeX layout.
+    \item Corrected grammar, punctuation, and wording of the report (including a few word changes to match the output data), shortened some of the author's draft paragraphs, and checked the quoted numbers against the output files.
+    \item Prepared the descriptive, non-interpretive parts of the report: hyperparameter-grid listings, table and figure captions, the reference list, and reproduction commands.
+    \item Performed a review of the report.
+\end{itemize}
+
+\textbf{Example prompts sent to Google Gemini (coding assistance; the resulting code was then checked with Claude).}
+\begin{itemize}
+    \item ``Can you show me how to structure a \texttt{ColumnTransformer} inside a \texttt{scikit-learn} pipeline for mixed numeric and categorical features so there is no data leakage during cross-validation?''
+    \item ``How can I plot training and validation complexity curves side by side in \texttt{matplotlib} with clean axis labels and error bands?''
+    \item ``Can you give me a quick NumPy example to compute a 1,000-iteration paired bootstrap 95\% confidence interval for the Macro-F1 difference between two models on the same validation set?''
+\end{itemize}
+
+The Gemini-drafted code was then pasted into Claude with requests to review and check it (the exact prompts were not saved).
+
+The author selected the datasets, ran all experiments, wrote the interpretive text of the report, and verified the final content.
+
+% =========================================================================
 % =========================================================================
 \section{References and Reproducibility Appendix}
 % =========================================================================
@@ -525,11 +632,22 @@ All datasets were downloaded and executed locally by the author on real data, al
     \item \textbf{Repository / Notebook Link:} \url{https://github.com/FurkanQ7/CENG463-Midterm}
     \item \textbf{Datasets:} Telco Customer Churn (OpenML ID: \texttt{Telco-Customer-Churn}, v1); California Housing (Pace \& Barry, 1997, via \texttt{sklearn.datasets.fetch\_california\_housing}).
     \item \textbf{Reproduction Commands:}
-    \begin{verbatim}
+    {\footnotesize
+\begin{verbatim}
     pip install -r requirements.txt
     jupyter nbconvert --to notebook --execute notebooks/Q1_Q2_Q4_Q5_classification.ipynb
     jupyter nbconvert --to notebook --execute notebooks/Q3_regression.ipynb
-    \end{verbatim}
+    \end{verbatim}}
+    \item \textbf{Software and data references:}
+    \begin{itemize}
+        \item Pedregosa, F., et al.\ (2011). Scikit-learn: Machine Learning in Python. \textit{Journal of Machine Learning Research}, 12, 2825--2830.
+        \item Vanschoren, J., van Rijn, J. N., Bischl, B., and Torgo, L.\ (2013). OpenML: Networked Science in Machine Learning. \textit{ACM SIGKDD Explorations Newsletter}, 15(2), 49--60.
+        \item Pace, R. K., and Barry, R.\ (1997). Sparse Spatial Autoregressions. \textit{Statistics \& Probability Letters}, 33(3), 291--297.
+        \item Harris, C. R., et al.\ (2020). Array programming with NumPy. \textit{Nature}, 585, 357--362.
+        \item McKinney, W.\ (2010). Data Structures for Statistical Computing in Python. \textit{Proceedings of the 9th Python in Science Conference}, 56--61.
+        \item Virtanen, P., et al.\ (2020). SciPy 1.0: Fundamental Algorithms for Scientific Computing in Python. \textit{Nature Methods}, 17, 261--272.
+        \item Hunter, J. D.\ (2007). Matplotlib: A 2D Graphics Environment. \textit{Computing in Science \& Engineering}, 9(3), 90--95.
+    \end{itemize}
 \end{itemize}
 
 \end{document}
