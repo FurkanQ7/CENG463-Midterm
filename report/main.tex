@@ -267,7 +267,7 @@ RandomForestReg & \textbf{0.3757} & \textbf{0.5485} & \textbf{0.7842} \\
 \end{tabular}
 \end{table}
 
-The bias-variance tradeoff is illustrated in Figure~\ref{fig:q3_comp}. The first point worth noting from the decision tree graph is that for extremely small values of \texttt{max\_depth}, i.e., $1$--$2$, the algorithm suffers from underfitting since the RMSE of the training set and validation sets both lie above $0.85$. The minimum value for validation RMSE is achieved at depths of $6$--$7$, which is around $0.695$.
+The bias-variance tradeoff is illustrated in Figure~\ref{fig:q3_comp}. The first point worth noting from the decision tree graph is that for extremely small values of \texttt{max\_depth}, i.e., $1$--$2$, the algorithm suffers from underfitting since the RMSE of the training set and validation sets both lie above $0.85$. The minimum value for validation RMSE is achieved at depths of $6$--$7$, which is around $0.695$. Beyond depth $7$, the training RMSE continues to drop sharply while the validation RMSE rebounds and climbs, creating a widening generalization gap that clearly signals overfitting to training noise.
 
 The polynomial curve displays the same trend. For degree $1$, the RMSE for training and validation is around $0.713$ and $0.700$, respectively (high bias). For degree $2$, the RMSE of both goes down to around $0.625$ and $0.619$. For degree $3$, the RMSE for training goes down to $0.562$ and that for validation marginally goes down to $0.603$.
 
@@ -591,6 +591,8 @@ GradientBoosting & 0.7900 & 0.7034 & 0.8342 & 0.6603 \\
     \item \textbf{Duplicate rows in the feature space.} The dataset contains no customer identifier column, and there are $22$ rows with identical feature values; these records may lead to a slight overlap in profiles between different partitions (train/test sets).
     \item \textbf{Hardware-dependent duration measurements and censored upper bound.} Training and prediction times are contingent upon the hardware load of the local machine used for testing. On the regression side, the fact that housing prices are capped at \$500,000 (\$500,001) limits prediction accuracy at the upper end of the range.
 \end{itemize}
+
+\textbf{Validity threats.} There are several validity threats that reduce the generalizability of the findings presented. First, there is the use of just one churn benchmark (Telco) and one regression dataset (California Housing) with $6{,}000$ observations, which implies that the obtained rankings will not necessarily hold in any other domain. The second threat comes from the fact that one validation split was used for model selection, and one test split was used for model evaluation, which leaves room for uncertainty due to sampling variability, especially considering the confidence interval $[-0.0084,\,+0.0438]$ calculated through bootstrapping for the LR--GB pair. Finally, the MCDA scores of interpretability and simplicity depend on subjective evaluation (in part mitigated by the weight sensitivity analysis).
 
 % =========================================================================
 \section{LLM Usage Disclosure}
